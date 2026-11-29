@@ -47,7 +47,8 @@ Makefile выбирает этот стек сам, по `APP_ENV=production` в
   опубликованный порт обслуживает docker-proxy, и ufw его закрывает; по IPv4 Docker публикует его мимо
   ufw, и приложение открывается и напрямую, без nginx (server-kit, `docs/new-server.md`, «Что
   server-kit не делает»). Закрыть его можно, привязав к localhost в `.env` сервера
-  (`APP_PORT=127.0.0.1:8500`): nginx и так ходит на `127.0.0.1:8500`. MariaDB one-market наружу не
+  (`APP_PORT=127.0.0.1:8500`): nginx и так ходит на `127.0.0.1:8500`. При переезде это делают до
+  закрытия сайта (шаг 2 [«Переноса»](#перенос-на-другой-сервер)). MariaDB one-market наружу не
   публикуется (порт базы есть только в `docker-compose.override.yml` локальной разработки).
 - **Если ноутбук или его копия попали в чужие руки** — порядок в server-kit, `docs/new-server.md`,
   одноимённый раздел.
@@ -188,16 +189,27 @@ prod() { docker compose -p "$DOCKER_PROJECT_NAME" --env-file .env -f docker-comp
    сервера, годится только до смены DNS (шаг 8). Временный ключ открыт:
    `server-kit transfer newsrv <новый> open --path /home/developer/one-market`. Стек на новом сервере
    не запускают до шага 7: воркеры очереди и планировщик не должны работать на двух серверах сразу.
-2. **`.env` — целиком и тот же:** `server-kit transfer newsrv <новый> pull .env`. С другим `APP_KEY`
-   перестанут читаться зашифрованные cookie и сессии: все пользователи выйдут из панели. Значения из
-   `.env` в чат не выводят.
-3. **Старый сервер: сайт закрыт, планировщик остановлен, очередь разобрана.** Сайт закрывают на
-   веб-сервере (как и почему — общий порядок server-kit). Затем:
+2. **Порт приложения — только на localhost, `.env` — целиком и тот же.** Если на старом сервере порт
+   приложения опубликован на всех адресах (`prod port app 8000` показывает не `127.0.0.1:8500`), по
+   IPv4 запросы доходят до приложения мимо nginx и после закрытия сайта в шаге 3 ([«Что открыто
+   наружу»](#доступ-к-серверу)). Поэтому сначала на старом сервере в `.env` ставят
+   `APP_PORT=127.0.0.1:8500` и запускают `make up`: контейнеры приложения пересоздаются, `app` — с новой
+   привязкой (приложение коротко недоступно), nginx и так ходит на `127.0.0.1:8500`; `prod port app 8000`
+   показывает `127.0.0.1:8500`. Затем `server-kit transfer newsrv <новый> pull .env` и
+   `server-kit job-wait <новый> <задание>`; к шагу 3 переходят только после кода завершения 0. С другим
+   `APP_KEY` перестанут читаться зашифрованные cookie и сессии: все пользователи выйдут из панели.
+   Значения из `.env` в чат не выводят.
+3. **Старый сервер: сайт закрыт, принятые запросы закончены, планировщик остановлен, очередь
+   разобрана.** Сайт закрывают на nginx (как и почему — общий порядок server-kit); мимо nginx после
+   шага 2 к приложению не попасть. Затем:
    ```bash
+   prod restart -t 90 app
    prod stop scheduler
    prod exec -T queue php artisan queue:monitor "${QUEUE_CONNECTION:-redis}:default"
    ```
-   `queue:monitor` повторяют, пока очередь `default` не опустеет, затем `prod stop -t 90 queue`:
+   `restart` останавливает `app` штатно — Octane дорабатывает уже принятые запросы, Docker ждёт до 90
+   секунд, — и запускает его снова: `app` нужен `make dump-media` в шаге 4, а новых запросов к нему уже
+   нет. `queue:monitor` повторяют, пока очередь `default` не опустеет, затем `prod stop -t 90 queue`:
    воркер, который успел взять задание, дорабатывает его.
 4. **Старый сервер: финальные дампы, затем приложение останавливают.** `make dump-media` собирает архив
    внутри работающего `app`, поэтому `app` останавливают после него:
@@ -233,7 +245,17 @@ prod() { docker compose -p "$DOCKER_PROJECT_NAME" --env-file .env -f docker-comp
    ```bash
    certbot certonly --webroot -w /var/www/letsencrypt --cert-name one-market.kz \
        -d one-market.kz -d www.one-market.kz
+   certbot renew --dry-run --cert-name one-market.kz
+   systemctl reload nginx
+   certbot certificates --cert-name one-market.kz
+   echo | openssl s_client -connect one-market.kz:443 -servername one-market.kz 2>/dev/null \
+       | openssl x509 -noout -dates
    ```
+   `certbot` и `systemctl` — от root. Если certbot спрашивает, что делать с уже существующим
+   сертификатом, выбирают «Renew & replace» (или добавляют к команде `--force-renewal`): «Keep the
+   existing certificate» оставит перенесённый сертификат и ссылку на старый аккаунт. `renew --dry-run`
+   проверяет, что продление на новом сервере проходит; после `reload` nginx отдаёт новый сертификат —
+   срок, который показывает `openssl`, тот же, что у `certbot certificates`.
 9. **После переезда:** `server-kit transfer newsrv <новый> revoke`; `docker/db/dump.sql.gz` и
    `docker/db/storage.tar.gz` на обоих серверах удаляют — в них данные клиентов и заказов. Каталог
    `.deploy/` не переносится: на новом сервере файл блокировки создаёт первая команда. Логи для
