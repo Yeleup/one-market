@@ -253,7 +253,7 @@ key-generate: require-env
 
 dump: guard-owner
 	@mkdir -p "$(dir $(dump_file))"
-	$(LOAD_ENV) $(ENV_COMPOSE) exec -T db env MYSQL_PWD="$$DB_PASSWORD" mariadb-dump --single-transaction --routines --triggers -u"$$DB_USERNAME" "$$DB_DATABASE" | gzip > "$(dump_file)"
+	@set -o pipefail; $(LOAD_ENV) $(ENV_COMPOSE) exec -T db env MYSQL_PWD="$$DB_PASSWORD" mariadb-dump --single-transaction --routines --triggers -u"$$DB_USERNAME" "$$DB_DATABASE" | gzip > "$(dump_file)" || { rm -f "$(dump_file)"; echo 'dump failed (is the db container running?): removed the incomplete $(dump_file).' >&2; exit 1; }
 
 import: guard-owner
 	@test -z "$(IS_PRODUCTION)" || (echo 'Refusing to run import with APP_ENV=production.' >&2; exit 1)
