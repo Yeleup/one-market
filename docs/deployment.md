@@ -1,7 +1,7 @@
 # Деплой и боевой сервер
 
 Production — Docker Compose стек `one-market` из `docker-compose.yml` без `docker-compose.override.yml`
-на сервере `newsrv` (других проектов на нём нет): приложение (`app`, Octane на FrankenPHP), очередь
+на сервере `one-market` (других проектов на нём нет): приложение (`app`, Octane на FrankenPHP), очередь
 (`queue`), планировщик (`scheduler`), MariaDB (`db`) и Redis (`redis`); перед приложением — nginx хоста.
 Makefile выбирает этот стек сам, по `APP_ENV=production` в `.env` сервера. Код лежит внутри образа,
 поэтому `git pull` без пересборки ничего не меняет: новый код выкладывает `make deploy`.
@@ -17,32 +17,32 @@ Makefile выбирает этот стек сам, по `APP_ENV=production` в
   ставит `server-kit install`; координаторы очереди, исполнители, ревьюеры и задачи по расписанию на
   сервер не ходят. Правило проекта — [.ai/guidelines/prod-server.md](../.ai/guidelines/prod-server.md)
   (оно же в `CLAUDE.md`, `AGENTS.md` и `GEMINI.md`).
-- **Как.** Сервер подключён к server-kit под именем `newsrv`: алиас `newsrv-prod`, пользователь
-  `developer`, проект в `~/one-market` (клон `git@github.com:Yeleup/one-market.git`). Адрес сервера
-  есть только в `~/.ssh/config` владельца и в настройках server-kit, в репозиторий его не пишут.
-  Технического замка для агентов нет — держит правило.
-- **Деплой агентом.** `server-kit job newsrv one-market-deploy -- 'cd ~/one-market && make deploy'`,
-  затем `server-kit job-wait newsrv <задание>` (имя задания печатает `job`). Об успехе агент говорит
+- **Как.** Сервер подключён к server-kit под именем `one-market` — тем же, что у проекта: алиас
+  `one-market-prod`, пользователь `developer`, проект в `~/one-market` (клон
+  `git@github.com:Yeleup/one-market.git`). Адрес сервера есть только в `~/.ssh/config` владельца и в
+  настройках server-kit, в репозиторий его не пишут. Технического замка для агентов нет — держит правило.
+- **Деплой агентом.** `server-kit job one-market one-market-deploy -- 'cd ~/one-market && make deploy'`,
+  затем `server-kit job-wait one-market <задание>` (имя задания печатает `job`). Об успехе агент говорит
   только после кода завершения 0 и проверки, что приложение отвечает. Отката нет: команды отката не
-  существует. Состояние — `ssh newsrv-prod 'cd ~/one-market && make deploy-status'`, нагрузка —
-  `server-status newsrv` (раздел `[one-market]`). Владелец может деплоить и сам:
+  существует. Состояние — `ssh one-market-prod 'cd ~/one-market && make deploy-status'`, нагрузка —
+  `server-status one-market` (раздел проекта `[one-market]`). Владелец может деплоить и сам:
   `cd ~/one-market && make deploy`. Если в это время уже идёт деплой агента (или наоборот), вторая
   команда сразу отказывает ([«Одна команда за раз»](#одна-команда-за-раз)).
-- **Лог приложения.** Ошибки — `server-kit logs newsrv --errors`: он читает вывод контейнеров one-market
-  (stdout и stderr, `docker logs`), в настройках server-kit у `newsrv` это `app_containers` —
-  `one-market-app-1`, `one-market-queue-1` и `one-market-scheduler-1`. После пересоздания контейнера
-  (деплой) прежний вывод Docker пропадает. Сам Laravel пишет лог в файл: каталог `storage` проекта
-  смонтирован в контейнеры, лог лежит в `~/one-market/storage/logs/` (`laravel.log` или ежедневные
-  `laravel-<дата>.log` — по `LOG_CHANNEL` и `LOG_STACK` в `.env`). Файлы лога server-kit читает через
-  `app_log` сервера, `app_containers` — только вывод Docker.
-- **Сервер и nginx.** На `newsrv` работает только one-market. Перед приложением — nginx хоста:
+- **Лог приложения.** Ошибки — `server-kit logs one-market --errors`: он читает вывод контейнеров
+  one-market (stdout и stderr, `docker logs`), в настройках сервера `one-market` в server-kit это
+  `app_containers` — `one-market-app-1`, `one-market-queue-1` и `one-market-scheduler-1`. После
+  пересоздания контейнера (деплой) прежний вывод Docker пропадает. Сам Laravel пишет лог в файл: каталог
+  `storage` проекта смонтирован в контейнеры, лог лежит в `~/one-market/storage/logs/` (`laravel.log`
+  или ежедневные `laravel-<дата>.log` — по `LOG_CHANNEL` и `LOG_STACK` в `.env`). Файлы лога server-kit
+  читает через `app_log` сервера, `app_containers` — только вывод Docker.
+- **Сервер и nginx.** На сервере `one-market` других проектов нет. Перед приложением — nginx хоста:
   `/etc/nginx/sites-available/one-market.kz.conf` ведёт на `127.0.0.1:8500`; сертификат Let's Encrypt
   для `one-market.kz` и `www.one-market.kz` certbot продлевает по webroot `/var/www/letsencrypt`. nginx и
   certbot — часть проекта, server-kit их не трогает. Цели Makefile меняют только свой compose-проект —
   `one-market` (`DOCKER_PROJECT_NAME` в `.env` сервера, контейнеры `one-market-app-1`,
   `one-market-queue-1` и т. д.). Перезапуск Docker и перезагрузка сервера останавливают приложение.
 - **Что открыто наружу.** Файрвол ufw пропускает 22, 80 и 443; текущее состояние показывает
-  `harden newsrv --check`. `docker-compose.yml` публикует только порт приложения
+  `harden one-market --check`. `docker-compose.yml` публикует только порт приложения
   (`${APP_PORT:-8000}:8000`, на сервере — 8500) без адреса, то есть на всех адресах сервера. По IPv6
   опубликованный порт обслуживает docker-proxy, и ufw его закрывает; по IPv4 Docker публикует его мимо
   ufw, и приложение открывается и напрямую, без nginx (server-kit, `docs/new-server.md`, «Что
@@ -169,7 +169,7 @@ error: the production stack is busy: the lock is held by pid 23456 (git pull); .
 Общий порядок — временный ключ server-kit, перенос файлов и порядок переключения — в
 `docs/migration.md` [server-kit](https://github.com/Yeleup/server-kit), подключение нового сервера —
 в его `docs/new-server.md`. Здесь — шаги one-market. Команды `server-kit` — с ноутбука владельца;
-`<новый>` — имя нового сервера в server-kit, как `newsrv` у нынешнего.
+`<новый>` — имя нового сервера в server-kit, как `one-market` у нынешнего сервера.
 
 Команды стека на серверах, кроме целей Makefile, выполняются в одной оболочке после двух строк:
 `.env` загружен, compose-файл — тот же, что у Makefile в production (без `-f docker-compose.yml`
@@ -186,9 +186,9 @@ prod() { docker compose -p "$DOCKER_PROJECT_NAME" --env-file .env -f docker-comp
    перед приложением настроен так же, как на старом (`/etc/nginx/sites-available/one-market.kz.conf` →
    `127.0.0.1:8500`, webroot `/var/www/letsencrypt` для certbot); сертификат, перенесённый со старого
    сервера, годится только до смены DNS (шаг 8). Временный ключ открыт:
-   `server-kit transfer newsrv <новый> open --path /home/developer/one-market`. Стек на новом сервере
+   `server-kit transfer one-market <новый> open --path /home/developer/one-market`. Стек на новом сервере
    не запускают до шага 7: воркеры очереди и планировщик не должны работать на двух серверах сразу.
-2. **`.env` — целиком и тот же:** `server-kit transfer newsrv <новый> pull .env`, затем
+2. **`.env` — целиком и тот же:** `server-kit transfer one-market <новый> pull .env`, затем
    `server-kit job-wait <новый> <задание>`; к шагу 3 переходят только после кода завершения 0. С другим
    `APP_KEY` перестанут читаться зашифрованные cookie и сессии: все пользователи выйдут из панели.
    Значения из `.env` в чат не выводят.
@@ -227,12 +227,12 @@ prod() { docker compose -p "$DOCKER_PROJECT_NAME" --env-file .env -f docker-comp
    Команда архива и `gzip -t` должны завершиться с кодом 0; иначе архив удаляют и повторяют.
    Логи (`storage/logs`) не переносятся. Что лежит в Redis, задаёт `.env` сервера (`CACHE_STORE`,
    `SESSION_DRIVER`, `QUEUE_CONNECTION`; без них compose подставляет Redis, в `.env.example` и
-   `.env.docker.example` тоже Redis). На `newsrv` в `.env` все три — `database`: сессии, кэш и очередь
-   лежат в базе и переезжают с её дампом, поэтому снимок Redis не нужен. Если какая-то из них на Redis:
-   кэш соберётся заново, сессии — это входы в панель, при очереди на Redis в нём же отложенные
-   задания; нужен ли тогда снимок Redis, решают при переезде (общий порядок — server-kit).
+   `.env.docker.example` тоже Redis). На сервере `one-market` в `.env` все три — `database`: сессии,
+   кэш и очередь лежат в базе и переезжают с её дампом, поэтому снимок Redis не нужен. Если какая-то
+   из них на Redis: кэш соберётся заново, сессии — это входы в панель, при очереди на Redis в нём же
+   отложенные задания; нужен ли тогда снимок Redis, решают при переезде (общий порядок — server-kit).
 5. **На новый сервер:**
-   `server-kit transfer newsrv <новый> pull docker/db/dump.sql.gz docker/db/storage.tar.gz`, затем
+   `server-kit transfer one-market <новый> pull docker/db/dump.sql.gz docker/db/storage.tar.gz`, затем
    `server-kit job-wait <новый> <задание>`.
 6. **Новый сервер: только база и Redis, восстановление.** `make import` в production отказывает, поэтому
    база заливается в пустую базу `DB_DATABASE`, которую MariaDB создала при первом запуске тома, а файлы
@@ -263,14 +263,15 @@ prod() { docker compose -p "$DOCKER_PROJECT_NAME" --env-file .env -f docker-comp
    existing certificate» оставит перенесённый сертификат и ссылку на старый аккаунт. `renew --dry-run`
    проверяет, что продление на новом сервере проходит; после `reload` nginx отдаёт новый сертификат —
    срок, который показывает `openssl`, тот же, что у `certbot certificates`.
-9. **После переезда:** `server-kit transfer newsrv <новый> revoke`; `docker/db/dump.sql.gz` и
+9. **После переезда:** `server-kit transfer one-market <новый> revoke`; `docker/db/dump.sql.gz` и
    `docker/db/storage.tar.gz` на обоих серверах удаляют — в них данные клиентов и заказов. Каталог
    `.deploy/` не переносится: на новом сервере файл блокировки создаёт первая команда. Логи для
    `server-kit logs` новому серверу задают заново:
    `server-kit set <новый> app_containers=one-market-app-1,one-market-queue-1,one-market-scheduler-1`
    (если на нём есть и другие проекты — под именем проекта, `project.one-market.app_containers=…`, и
    правило называет тогда `server-kit logs <новый> --project one-market --errors`: server-kit,
-   `docs/new-server.md`, «Правило и документация проекта»). Если имя `newsrv` и алиас владелец
-   переводит на новый сервер (`server-kit rename <новый> newsrv`), правило проекта и этот документ
-   имени не меняют; если one-market переезжает один и новый сервер остаётся под своим именем, правило
-   проекта и этот документ получают имя нового сервера.
+   `docs/new-server.md`, «Правило и документация проекта»). Если имя `one-market` и алиас
+   `one-market-prod` владелец переводит на новый сервер (`server-kit rename <новый> one-market`, старый
+   по умолчанию остаётся под `one-market-old`), правило проекта и этот документ имени сервера не
+   меняют; если новый сервер остаётся под своим именем, правило проекта и этот документ получают имя
+   нового сервера.
