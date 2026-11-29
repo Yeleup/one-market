@@ -222,7 +222,8 @@ prod() { docker compose -p "$DOCKER_PROJECT_NAME" --env-file .env -f docker-comp
    gzip -t docker/db/storage.tar.gz
    ```
    Дамп базы годен, только если `make dump` завершился с кодом 0: при ошибке экспорта он пишет её в
-   stderr, удаляет неполный `docker/db/dump.sql.gz` и завершается с ненулевым кодом — тогда его повторяют.
+   stderr, удаляет неполный `docker/db/dump.sql.gz` (или пишет, что удалить его не удалось) и завершается
+   с ненулевым кодом — тогда его повторяют.
    Команда архива и `gzip -t` должны завершиться с кодом 0; иначе архив удаляют и повторяют.
    Логи (`storage/logs`) не переносятся. Что лежит в Redis, задаёт `.env` сервера (`CACHE_STORE`,
    `SESSION_DRIVER`, `QUEUE_CONNECTION`; без них compose подставляет Redis, в `.env.example` и

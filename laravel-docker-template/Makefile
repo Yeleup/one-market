@@ -251,7 +251,14 @@ key-generate: require-env
 
 dump: guard-owner
 	@mkdir -p "$(dir $(dump_file))"
-	@set -o pipefail; $(LOAD_ENV) $(ENV_COMPOSE) exec -T db env MYSQL_PWD="$$DB_PASSWORD" mariadb-dump --single-transaction --routines --triggers -u"$$DB_USERNAME" "$$DB_DATABASE" | gzip > "$(dump_file)" || { rm -f "$(dump_file)"; echo 'dump failed (is the db container running?): removed the incomplete $(dump_file).' >&2; exit 1; }
+	@set -o pipefail; $(LOAD_ENV) $(ENV_COMPOSE) exec -T db env MYSQL_PWD="$$DB_PASSWORD" mariadb-dump --single-transaction --routines --triggers -u"$$DB_USERNAME" "$$DB_DATABASE" | gzip > "$(dump_file)" || { \
+		echo 'dump failed (is the db container running?).' >&2; \
+		if [ -e "$(dump_file)" ]; then \
+			if rm -f -- "$(dump_file)"; then printf 'Removed the incomplete %s.\n' "$(dump_file)" >&2; \
+			else printf 'Could not remove the incomplete %s: do not use it.\n' "$(dump_file)" >&2; fi; \
+		fi; \
+		exit 1; \
+	}
 
 import: guard-owner
 	@test -f "$(dump_file)" || (echo 'Dump file not found: $(dump_file)' >&2; exit 1)
