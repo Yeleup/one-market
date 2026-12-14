@@ -30,5 +30,8 @@
       "run": ["docker restart one-market-vite-1"] },
     { "if_changed": ["Dockerfile", "docker/app"], "note": "в основном checkout нужен `make build`" }
   ],
-  "worktree_setup": {"run": "make --no-print-directory worktree-setup"}
+  "worktree_setup": {"run": "make --no-print-directory worktree-setup"},
+  "plugin": {
+    "queue": "plugin"
+  }
 }
